@@ -1,31 +1,44 @@
 import { describe, it, expect } from "vitest";
-import { buildApplicantEmail, emailKindFor, firstName } from "@/lib/applicant-email";
+import { buildApplicantEmail, emailKindFor, firstName, ON_HOLD_FORM_URL, type EmailKind } from "@/lib/applicant-email";
 
 const feedback = { liked: ["Clear purpose"], improve: ["More detail on\nthe first 10 minutes"] };
+const build = (kind: EmailKind) => buildApplicantEmail({ kind, refCode: "W1-007", fullName: "Ana Maria Pop", sessionTitle: "Big Room", feedback });
 
 describe("applicant email", () => {
-  it("picks kind from decision and quality", () => {
-    expect(emailKindFor("accept", "below_standard")).toBe("accept");
-    expect(emailKindFor("decline", "pass")).toBe("decline");
-    expect(emailKindFor("decline", "below_standard")).toBe("below_standard");
-    expect(emailKindFor(null, "below_standard")).toBe("below_standard");
-    expect(emailKindFor("defer", "pass")).toBe("update");
+  it("picks the email from the panel decision, none without one", () => {
+    expect(emailKindFor("accept")).toBe("accept");
+    expect(emailKindFor("decline")).toBe("decline");
+    expect(emailKindFor("defer")).toBe("on_hold");
+    expect(emailKindFor("standby")).toBeNull();
+    expect(emailKindFor(null)).toBeNull();
   });
 
-  it("personalises with first name and title, includes feedback", () => {
-    const e = buildApplicantEmail({ kind: "below_standard", fullName: "Ana Maria Pop", sessionTitle: "Big Room", feedback, noEvidenceCriteria: ["Interactivity", "Interactivity"] });
+  it("personalises every email with ref, first name, title, feedback and signature", () => {
     expect(firstName("Ana Maria Pop")).toBe("Ana");
-    expect(e.body.startsWith("Dear Ana,")).toBe(true);
-    expect(e.subject).toContain('"Big Room"');
-    expect(e.body).toContain("- Clear purpose");
-    expect(e.body).toContain("- More detail on the first 10 minutes");
-    expect(e.body.match(/Interactivity/g)?.length).toBe(1);
+    for (const kind of ["accept", "decline", "on_hold"] as const) {
+      const e = build(kind);
+      expect(e.body.startsWith("Ref: W1-007\n\nDear Ana,\n\n")).toBe(true);
+      expect(e.subject).toContain('"Big Room"');
+      expect(e.body).toContain('your session proposal "Big Room"');
+      expect(e.body).toContain("What the panel appreciated:\n- Clear purpose");
+      expect(e.body).toContain("- More detail on the first 10 minutes");
+      expect(e.body.endsWith("Warm regards,\nThe Facilitate 2027 Session Selection Team")).toBe(true);
+    }
   });
 
-  it("accept email omits no-evidence paragraph and handles missing name", () => {
-    const e = buildApplicantEmail({ kind: "accept", fullName: null, sessionTitle: null, feedback: { liked: [], improve: [] }, noEvidenceCriteria: ["Content"] });
-    expect(e.body.startsWith("Hello,")).toBe(true);
-    expect(e.body).not.toContain("Content");
-    expect(e.body).toContain("accepted");
+  it("uses the right wording per outcome; only on hold carries the form link and deadline", () => {
+    expect(build("accept").body).toContain("has been accepted!");
+    expect(build("accept").body).toContain("Suggestions to make the session even stronger:");
+    expect(build("decline").body).toContain("second call for applications");
+    expect(build("decline").body).not.toContain(ON_HOLD_FORM_URL);
+    expect(build("on_hold").body).toContain(`${ON_HOLD_FORM_URL} by 5th January 2027, 12:00pm UTC`);
+    expect(build("accept").body).not.toContain(ON_HOLD_FORM_URL);
+  });
+
+  it("handles missing name, title and feedback", () => {
+    const e = buildApplicantEmail({ kind: "accept", refCode: "W1-008", fullName: null, sessionTitle: null, feedback: { liked: [], improve: [] } });
+    expect(e.body).toContain("Hello,");
+    expect(e.body).toContain("submitting your session proposal for the IAF");
+    expect(e.body).not.toContain("What the panel appreciated:");
   });
 });

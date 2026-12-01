@@ -1,20 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { outcomeFor, decisionLabel } from "@/lib/decision-labels";
+import { OFFERED_DECISIONS, decisionLabel } from "@/lib/decision-labels";
 
 describe("decision labels", () => {
-  it("maps decisions to Yes/Maybe/No", () => {
-    expect(outcomeFor("accept")).toBe("yes");
-    expect(outcomeFor("defer")).toBe("maybe");
-    expect(outcomeFor("decline")).toBe("no");
+  it("offers Accept, Decline and On hold only", () => {
+    expect(OFFERED_DECISIONS.map(decisionLabel)).toEqual(["Accept", "Decline", "On hold"]);
   });
-  it("leaves standby/reserve and empty unmapped", () => {
-    expect(outcomeFor("standby")).toBeNull();
-    expect(outcomeFor("reserve")).toBeNull();
-    expect(outcomeFor(null)).toBeNull();
-  });
-  it("builds labels", () => {
-    expect(decisionLabel("accept")).toBe("Accept → Yes");
-    expect(decisionLabel("defer")).toBe("Defer → Maybe");
+  it("still labels older standby/reserve decisions", () => {
     expect(decisionLabel("standby")).toBe("Standby");
+    expect(decisionLabel("reserve")).toBe("Reserve");
   });
 });
