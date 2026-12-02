@@ -84,7 +84,7 @@ export default function AssignmentsPage() {
       <div style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gap: 16 }}>
         <a href="/" style={{ fontSize: 13, color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>← Back to dashboard</a>
         <h1 style={{ fontSize: 26, fontWeight: 700, margin: 0 }}>Assignments</h1>
-        <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>Tick a box to give an application to an assessor; untick to take it back (not possible once they have submitted). Assessors see their applications on their dashboard straight away.</p>
+        <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>The header row and the application column stay in view while you scroll. Tick a box to give an application to an assessor; untick to take it back (not possible once they have submitted). Assessors see their applications on their dashboard straight away.</p>
         {error ? <div style={{ padding: 14, borderRadius: 10, background: "var(--danger-soft)", color: "var(--danger)" }}>{error}</div> : null}
 
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -94,8 +94,8 @@ export default function AssignmentsPage() {
           {msg ? <span style={{ fontSize: 13, fontWeight: 600 }}>{msg}</span> : null}
         </div>
 
-        <div style={{ overflowX: "auto", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <div className="freeze-wrap" style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14 }}>
+          <table className="freeze-table" style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, fontSize: 13 }}>
             <thead>
               <tr style={{ background: "var(--surface-sunk)", textAlign: "left" }}>
                 <th style={{ padding: 10 }}>Application</th>
@@ -105,7 +105,7 @@ export default function AssignmentsPage() {
             <tbody>
               {apps.length === 0 ? <tr><td style={{ padding: 16, color: "var(--text-faint)" }} colSpan={evs.length + 1}>No applications yet — import them first.</td></tr> : null}
               {apps.map((app) => (
-                <tr key={app.id} style={{ borderTop: "1px solid var(--border)" }}>
+                <tr key={app.id}>
                   <td style={{ padding: 10 }}>
                     <div style={{ fontWeight: 600 }}>{app.ref_code}</div>
                     <div style={{ color: "var(--text-muted)", maxWidth: 320 }}>{app.session_title ?? "—"}</div>

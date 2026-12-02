@@ -533,8 +533,8 @@ export default function ApplicationsClient() {
             boxShadow: "var(--shadow-sm)",
           }}
         >
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 1100 }}>
+          <div className="freeze-wrap">
+            <table className="freeze-table freeze-2" style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, fontSize: 13, minWidth: 1100 }}>
               <thead>
                 <tr>
                   <SortHead k="rank" label="#" title="Ranking order" align="center" />
