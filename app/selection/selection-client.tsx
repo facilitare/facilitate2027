@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   SELECTION_LABELS,
   SELECTION_STATUSES,
@@ -11,6 +11,16 @@ import {
 } from "@/lib/final-selection";
 import { decisionLabel } from "@/lib/decision-labels";
 import type { BalanceResult } from "@/lib/panel-balance";
+import {
+  COLUMNS,
+  DEFAULT_COLUMNS,
+  compareValues,
+  moveColumn,
+  restoreColumns,
+  type ColumnKey,
+  type SortKey,
+  type SortValue,
+} from "@/lib/selection-table";
 
 type Row = {
   id: string;
@@ -40,7 +50,6 @@ type Data = {
 };
 
 type Score = { normalised: number | null; calibrated: boolean };
-type SortKey = "status" | "ref" | "score";
 
 const location = (r: Row) => (r.region === "england_wales" ? "England and Wales" : "Outside E&W");
 const age = (r: Row) => (r.under35 === null ? "" : r.under35 ? "Yes" : "No");
@@ -88,6 +97,28 @@ const stickyCell = (left: number, header = false): CSSProperties => ({
   background: header ? "var(--surface-sunk)" : "var(--surface)",
 });
 
+const STATUS_ORDER: SelectionStatus[] = ["deffo_accept", "likely_accept", "undecided", "on_hold", "likely_reject", "deffo_reject"];
+const COLUMNS_KEY = "fa27.selection.columns";
+const yesNo = (v: boolean) => (v ? "Yes" : "No");
+
+function sortValue(key: SortKey, r: Row, score: Score | undefined): SortValue {
+  switch (key) {
+    case "status": return STATUS_ORDER.indexOf(r.selection);
+    case "ref": return r.ref_code;
+    case "score": return score?.normalised ?? null;
+    case "calibrated": return yesNo(Boolean(score?.calibrated));
+    case "under35": return age(r);
+    case "location": return location(r);
+    case "tickets": return list(r.tickets);
+    case "availability": return list(r.availability);
+    case "agreed":
+    case "emailDrafted":
+    case "emailSent": return yesNo(r[key]);
+    case "decision": return r.latestDecision ? decisionLabel(r.latestDecision) : null;
+    default: return r[key];
+  }
+}
+
 function csv(rows: Row[], scores: Map<string, Score>): string {
   const quote = (v: unknown) => {
     let s = v === null || v === undefined ? "" : String(v);
@@ -117,7 +148,9 @@ export default function SelectionClient() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<SelectionStatus | null>(null);
-  const [sort, setSort] = useState<SortKey>("status");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "status", desc: false });
+  const [columns, setColumns] = useState<ColumnKey[]>(DEFAULT_COLUMNS);
+  const [dragged, setDragged] = useState<ColumnKey | null>(null);
   const [order, setOrder] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [rationale, setRationale] = useState("Final selection agreed by the selection panel.");
@@ -150,17 +183,32 @@ export default function SelectionClient() {
       .catch(() => setError("Could not load the scores"));
   }, [load]);
 
+  useEffect(() => {
+    try {
+      setColumns(restoreColumns(JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? "null")));
+    } catch {
+      // Storage can be blocked; the default order is fine then.
+    }
+  }, []);
+
+  function arrange(next: ColumnKey[]) {
+    setColumns(next);
+    try {
+      localStorage.setItem(COLUMNS_KEY, JSON.stringify(next));
+    } catch {
+      // The order still applies until the page is closed.
+    }
+  }
+
   // Order is fixed until the sort changes, so a row does not jump away while being edited.
   const loaded = data !== null;
   const scored = scores.size > 0;
   useEffect(() => {
     if (!data) return;
-    const rank = (r: Row) => ["deffo_accept", "likely_accept", "undecided", "on_hold", "likely_reject", "deffo_reject"].indexOf(r.selection);
-    const rows = [...data.applications].sort((a, b) => {
-      if (sort === "status" && rank(a) !== rank(b)) return rank(a) - rank(b);
-      if (sort === "score") return (scores.get(b.id)?.normalised ?? -1) - (scores.get(a.id)?.normalised ?? -1);
-      return a.ref_code.localeCompare(b.ref_code);
-    });
+    const value = (r: Row) => sortValue(sort.key, r, scores.get(r.id));
+    const rows = [...data.applications].sort(
+      (a, b) => compareValues(value(a), value(b), sort.desc) || a.ref_code.localeCompare(b.ref_code),
+    );
     setOrder(rows.map((r) => r.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sort, loaded, scored]);
@@ -230,6 +278,42 @@ export default function SelectionClient() {
     ["Small rooms", `${balance.groupSize.smallCount} of ${balance.groupSize.slots}`, balance.groupSize.pass],
   ];
 
+  // A second click on the same column reverses it; scores start from the highest.
+  const sortBy = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === "score" }));
+  const heading = (key: SortKey, label: string, style: CSSProperties, movable?: ColumnKey) => (
+    <th
+      key={key}
+      tabIndex={0}
+      aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined}
+      style={{ ...style, cursor: "pointer", userSelect: "none", opacity: dragged === key ? 0.5 : 1 }}
+      onClick={() => sortBy(key)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          sortBy(key);
+        }
+      }}
+      draggable={Boolean(movable)}
+      onDragStart={(e) => {
+        if (!movable) return;
+        e.dataTransfer.setData("text/plain", label);
+        e.dataTransfer.effectAllowed = "move";
+        setDragged(movable);
+      }}
+      onDragOver={(e) => movable && dragged && e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (movable && dragged && dragged !== movable) arrange(moveColumn(columns, dragged, movable));
+        setDragged(null);
+      }}
+      onDragEnd={() => setDragged(null)}
+    >
+      {label}
+      {sort.key === key && <span aria-hidden="true"> {sort.desc ? "↓" : "↑"}</span>}
+    </th>
+  );
+
   return (
     <main style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -237,15 +321,13 @@ export default function SelectionClient() {
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Final selection</h1>
           <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0 0" }}>
             Changing a status between accept, on hold and reject also moves the application on Programme balance. Emails use
-            the recorded decision.
+            the recorded decision. Click a column title to sort; drag it to move the column.
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} style={button}>
-            <option value="status">Sort by status</option>
-            <option value="ref">Sort by application number</option>
-            <option value="score">Sort by score</option>
-          </select>
+          {columns.join() !== DEFAULT_COLUMNS.join() && (
+            <button type="button" style={button} onClick={() => arrange(DEFAULT_COLUMNS)}>Reset columns</button>
+          )}
           <button type="button" style={button} onClick={download}>Export CSV</button>
           <button type="button" style={primary} onClick={() => setConfirming(true)}>Record decisions</button>
         </div>
@@ -302,12 +384,9 @@ export default function SelectionClient() {
         <table style={{ borderCollapse: "separate", borderSpacing: 0, minWidth: "100%" }}>
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCell(0, true), minWidth: STATUS_W }}>Status</th>
-              <th style={{ ...th, ...stickyCell(STATUS_W, true) }}>Application</th>
-              {["Score", "Calibrated", "Note", "Topic", "Title", "Theme", "Career stage", "Under 35", "Gender", "Location",
-                "Tickets", "Availability", "AB & CB agree", "Email drafted", "Email sent", "Decision"].map((h) => (
-                <th key={h} style={th}>{h}</th>
-              ))}
+              {heading("status", "Status", { ...th, ...stickyCell(0, true), minWidth: STATUS_W })}
+              {heading("ref", "Application", { ...th, ...stickyCell(STATUS_W, true) })}
+              {columns.map((key) => heading(key, COLUMNS.find((c) => c.key === key)!.label, th, key))}
             </tr>
           </thead>
           <tbody>
@@ -331,6 +410,31 @@ export default function SelectionClient() {
                   onBlur={(e) => e.target.value.trim() !== r[field] && save(r, { [field]: e.target.value.trim() })}
                 />
               );
+              const cells: Record<ColumnKey, ReactNode> = {
+                score: <td style={td}>{score?.normalised?.toFixed(2) ?? "—"}</td>,
+                calibrated: <td style={td}>{yesNo(Boolean(score?.calibrated))}</td>,
+                note: (
+                  <td style={td}>
+                    {text("note", 220, 2000)}
+                    {r.calibrationNote && (
+                      <div style={{ fontSize: 11, color: "var(--text-muted)", maxWidth: 220, marginTop: 3 }}>Calibration: {r.calibrationNote}</div>
+                    )}
+                  </td>
+                ),
+                topic: <td style={td}>{text("topic", 110, 200)}</td>,
+                title: <td style={{ ...td, minWidth: 220 }}>{r.title}</td>,
+                theme: <td style={td}>{r.theme}</td>,
+                careerStage: <td style={td}>{r.careerStage}</td>,
+                under35: <td style={td}>{age(r)}</td>,
+                gender: <td style={td}>{r.gender}</td>,
+                location: <td style={{ ...td, whiteSpace: "nowrap" }}>{location(r)}</td>,
+                tickets: <td style={{ ...td, minWidth: 130 }}>{list(r.tickets)}</td>,
+                availability: <td style={{ ...td, minWidth: 100 }}>{list(r.availability)}</td>,
+                agreed: check("agreed", "AB and CB agree"),
+                emailDrafted: check("emailDrafted", "Email drafted"),
+                emailSent: check("emailSent", "Email sent"),
+                decision: <td style={{ ...td, whiteSpace: "nowrap" }}>{r.latestDecision ? decisionLabel(r.latestDecision) : "—"}</td>,
+              };
               return (
                 <tr key={r.id}>
                   <td style={{ ...td, ...stickyCell(0) }}>
@@ -348,27 +452,9 @@ export default function SelectionClient() {
                   <td style={{ ...td, ...stickyCell(STATUS_W), whiteSpace: "nowrap" }}>
                     <a href={`/applications/${r.id}`} style={{ color: "inherit", fontWeight: 600 }}>{r.ref_code}</a>
                   </td>
-                  <td style={td}>{score?.normalised?.toFixed(2) ?? "—"}</td>
-                  <td style={td}>{score?.calibrated ? "Yes" : "No"}</td>
-                  <td style={td}>
-                    {text("note", 220, 2000)}
-                    {r.calibrationNote && (
-                      <div style={{ fontSize: 11, color: "var(--text-muted)", maxWidth: 220, marginTop: 3 }}>Calibration: {r.calibrationNote}</div>
-                    )}
-                  </td>
-                  <td style={td}>{text("topic", 110, 200)}</td>
-                  <td style={{ ...td, minWidth: 220 }}>{r.title}</td>
-                  <td style={td}>{r.theme}</td>
-                  <td style={td}>{r.careerStage}</td>
-                  <td style={td}>{age(r)}</td>
-                  <td style={td}>{r.gender}</td>
-                  <td style={{ ...td, whiteSpace: "nowrap" }}>{location(r)}</td>
-                  <td style={{ ...td, minWidth: 130 }}>{list(r.tickets)}</td>
-                  <td style={{ ...td, minWidth: 100 }}>{list(r.availability)}</td>
-                  {check("agreed", "AB and CB agree")}
-                  {check("emailDrafted", "Email drafted")}
-                  {check("emailSent", "Email sent")}
-                  <td style={{ ...td, whiteSpace: "nowrap" }}>{r.latestDecision ? decisionLabel(r.latestDecision) : "—"}</td>
+                  {columns.map((key) => (
+                    <Fragment key={key}>{cells[key]}</Fragment>
+                  ))}
                 </tr>
               );
             })}
