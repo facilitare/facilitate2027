@@ -80,7 +80,7 @@ export function buildApplicantEmail(input: ApplicantEmailInput): ApplicantEmail 
       paragraphs = [
         `Thank you for submitting ${session} for IAF Europe and Middle East Regional Conference, Facilitate 2027. We know how much thought goes into a proposal, and each proposal was evaluated carefully by 4 members of our assessment panel.`,
         "Your proposal was strong, however there were some comments raised by the assessors against the scoring criteria which affected your overall outcome and means your application is currently on hold.",
-        `We would like to offer you the opportunity to respond to the feedback and to address some of these comments directly so that we can consider your application in the next wave of applications. If you would still like us to consider your application, please provide additional information and reflections on the panel’s feedback, using this link: ${ON_HOLD_FORM_URL} by 5th January 2027, 12:00pm UTC`,
+        `We would like to offer you the opportunity to respond to the feedback and to address some of these comments directly so that we can consider your application in the next wave of applications. If you would still like us to consider your application, please provide additional information and reflections on the panel’s feedback, using this link: ${ON_HOLD_FORM_URL} by Friday 8th January 2027, 14:15 UTC`,
         "The comments from the assessors included:",
         ...feedbackBlock("What could make the proposal stronger:"),
         "Alternatively, you may prefer to submit a different session proposal in our next call in early 2027 at a date to be confirmed. This call will seek to address specific gaps so that we have a balanced portfolio at our conference.",

@@ -31,7 +31,7 @@ describe("applicant email", () => {
     expect(build("accept").body).toContain("Suggestions to make the session even stronger:");
     expect(build("decline").body).toContain("second call for applications");
     expect(build("decline").body).not.toContain(ON_HOLD_FORM_URL);
-    expect(build("on_hold").body).toContain(`${ON_HOLD_FORM_URL} by 5th January 2027, 12:00pm UTC`);
+    expect(build("on_hold").body).toContain(`${ON_HOLD_FORM_URL} by Friday 8th January 2027, 14:15 UTC`);
     expect(build("accept").body).not.toContain(ON_HOLD_FORM_URL);
   });
 
